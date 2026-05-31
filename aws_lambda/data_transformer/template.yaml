@@ -1,0 +1,31 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Data Transformer Lambda - Converts data between formats
+
+Globals:
+  Function:
+    Timeout: 120
+    MemorySize: 512
+    Runtime: python3.11
+
+Resources:
+  DataTransformerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.handler
+      Description: Transforms data between formats (CSV to JSON, etc.)
+      Environment:
+        Variables:
+          S3_BUCKET_NAME: cloud-library-storage
+          S3_JSON_BUCKET_NAME: cloud-library-json-data
+      Policies:
+        - S3CrudPolicy:
+            BucketName: cloud-library-storage
+        - S3CrudPolicy:
+            BucketName: cloud-library-json-data
+
+Outputs:
+  DataTransformerArn:
+    Description: ARN of the Data Transformer Lambda
+    Value: !GetAtt DataTransformerFunction.Arn

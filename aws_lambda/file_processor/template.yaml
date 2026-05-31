@@ -1,0 +1,62 @@
+# AWS SAM Template for File Processor Lambda
+# =============================================
+# SAM (Serverless Application Model) is a framework for building
+# serverless applications on AWS.
+#
+# To deploy:
+#   sam build
+#   sam deploy --guided
+
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: File Processor Lambda - Processes files uploaded to S3
+
+Globals:
+  Function:
+    Timeout: 60
+    MemorySize: 256
+    Runtime: python3.11
+
+Resources:
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.handler
+      Description: Processes files uploaded to S3 and extracts metadata
+      Environment:
+        Variables:
+          S3_JSON_BUCKET_NAME: !Ref JsonBucket
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref FileBucket
+        - S3CrudPolicy:
+            BucketName: !Ref JsonBucket
+      Events:
+        S3Upload:
+          Type: S3
+          Properties:
+            Bucket: !Ref FileBucket
+            Events: s3:ObjectCreated:*
+
+  # S3 Buckets
+  FileBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: cloud-library-storage
+
+  JsonBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: cloud-library-json-data
+
+Outputs:
+  FileProcessorArn:
+    Description: ARN of the File Processor Lambda
+    Value: !GetAtt FileProcessorFunction.Arn
+  FileBucketName:
+    Description: Name of the file storage bucket
+    Value: !Ref FileBucket
+  JsonBucketName:
+    Description: Name of the JSON data bucket
+    Value: !Ref JsonBucket

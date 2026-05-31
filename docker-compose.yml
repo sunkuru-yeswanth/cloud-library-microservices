@@ -1,0 +1,137 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# DOCKER COMPOSE - Orchestrates all microservices
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# BEGINNER EXPLANATION:
+#   Docker Compose lets you run multiple services with ONE command:
+#       docker-compose up
+#
+#   It will start:
+#   - PostgreSQL database
+#   - Auth Service (port 8001)
+#   - Data Service (port 8002)
+#   - Storage Service (port 8003)
+#   - API Gateway (port 8000)
+#   - LocalStack (fake AWS for development)
+#
+# COMMANDS:
+#   Start all:    docker-compose up -d
+#   Stop all:     docker-compose down
+#   View logs:    docker-compose logs -f
+#   Rebuild:      docker-compose up --build
+# ══════════════════════════════════════════════════════════════════════════════
+
+version: '3.8'
+
+services:
+  # ── Database ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: cloud_library_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secure_password_123
+      POSTGRES_DB: cloud_library
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d cloud_library"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── LocalStack (Fake AWS for local development) ───────────────────────────
+  localstack:
+    image: localstack/localstack:latest
+    container_name: cloud_library_localstack
+    environment:
+      - SERVICES=s3,lambda
+      - DEFAULT_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+    ports:
+      - "4566:4566"    # LocalStack Gateway
+    volumes:
+      - localstack_data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Auth Service ──────────────────────────────────────────────────────────
+  auth_service:
+    build: ./services/auth_service
+    container_name: cloud_library_auth
+    environment:
+      - DATABASE_URL=postgresql://admin:secure_password_123@postgres:5432/cloud_library
+      - JWT_SECRET_KEY=super-secret-jwt-key-change-in-production
+      - JWT_ALGORITHM=HS256
+      - JWT_ACCESS_TOKEN_EXPIRE_MINUTES=30
+      - JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Data Service ──────────────────────────────────────────────────────────
+  data_service:
+    build: ./services/data_service
+    container_name: cloud_library_data
+    environment:
+      - DATABASE_URL=postgresql://admin:secure_password_123@postgres:5432/cloud_library
+      - AUTH_SERVICE_URL=http://auth_service:8001
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+    restart: unless-stopped
+
+  # ── Storage Service ───────────────────────────────────────────────────────
+  storage_service:
+    build: ./services/storage_service
+    container_name: cloud_library_storage
+    environment:
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_REGION=us-east-1
+      - S3_BUCKET_NAME=cloud-library-storage
+      - S3_JSON_BUCKET_NAME=cloud-library-json-data
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - AUTH_SERVICE_URL=http://auth_service:8001
+    ports:
+      - "8003:8003"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+    restart: unless-stopped
+
+  # ── API Gateway ───────────────────────────────────────────────────────────
+  api_gateway:
+    build: ./api_gateway
+    container_name: cloud_library_gateway
+    environment:
+      - AUTH_SERVICE_URL=http://auth_service:8001
+      - DATA_SERVICE_URL=http://data_service:8002
+      - STORAGE_SERVICE_URL=http://storage_service:8003
+      - JWT_SECRET_KEY=super-secret-jwt-key-change-in-production
+    ports:
+      - "8000:8000"
+    depends_on:
+      - auth_service
+      - data_service
+      - storage_service
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  localstack_data:
